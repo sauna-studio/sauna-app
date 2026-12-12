@@ -63,13 +63,22 @@ def validate(package, catalog, pins):
                 raise ValueError('A catalog semantic-version requirement or resolved version is incorrect.')
 
 
-def validate_xcode(project_path):
-    project = ROOT / project_path
-    if not (project / 'project.xcproj').is_file():
-        raise ValueError('The owned Xcode harness must use the native JSON project format.')
+def xcode_projects(catalog):
+    paths = catalog['xcodeProjects']
+    required = {'Tests/SessionSimulatorHarness/SessionSimulatorHarness.xcodeproj', 'App/SaunaStudio.xcodeproj'}
+    if not isinstance(paths, list) or len(paths) != len(required) or set(paths) != required:
+        raise ValueError('The catalog must include the session harness and customer app exactly once.')
+    return [ROOT / path for path in paths]
+
+
+def validate_xcode(project):
+    if not (project / 'project.xcproj').is_file() or (project / 'project.pbxproj').exists():
+        raise ValueError(f'{project.name} must use only the native JSON project format.')
     common = ['xcodebuild', '-project', str(project), '-onlyUsePackageVersionsFromResolvedFile']
     inventory = json.loads(subprocess.check_output(common + ['-list', '-json'], cwd=ROOT, text=True))['project']
     expected = {'SWIFT_VERSION': '6.0', 'SWIFT_DEFAULT_ACTOR_ISOLATION': 'nonisolated',
+                'SWIFT_STRICT_CONCURRENCY': 'complete', 'IPHONEOS_DEPLOYMENT_TARGET': '27.2',
+                'TARGETED_DEVICE_FAMILY': '1,2',
                 'SWIFT_STRICT_MEMORY_SAFETY': 'YES', 'SWIFT_TREAT_WARNINGS_AS_ERRORS': 'YES'}
     keys = ['EXISTENTIAL_ANY', 'INTERNAL_IMPORTS_BY_DEFAULT', 'MEMBER_IMPORT_VISIBILITY',
             'INFER_ISOLATED_CONFORMANCES', 'NONISOLATED_NONSENDING_BY_DEFAULT']
@@ -82,8 +91,8 @@ def validate_xcode(project_path):
             flags = shlex.split(settings.get('OTHER_SWIFT_FLAGS', ''))
             flag_pairs = set(zip(flags, flags[1:]))
             if any(settings.get(key) != value for key, value in expected.items()) or ('-enable-upcoming-feature', 'ImmutableWeakCaptures') not in flag_pairs:
-                raise ValueError('An owned Xcode target/configuration does not satisfy the compiler policy.')
-    print(f'Compiler policy verified for {len(inventory["targets"])} owned Xcode target(s) in every configuration.')
+                raise ValueError(f'{target} ({configuration}) does not satisfy the compiler or platform policy.')
+    print(f'{project.name} verified {len(inventory["targets"])} target(s) in every configuration.')
 
 
 def main():
@@ -94,8 +103,8 @@ def main():
     pins = json.loads((ROOT / 'Package.resolved').read_text())['pins']
     try:
         validate(package, catalog, pins)
-        if catalog.get("xcodeProject"):
-            validate_xcode(catalog["xcodeProject"])
+        for project in xcode_projects(catalog):
+            validate_xcode(project)
     except (KeyError, TypeError, ValueError) as error:
         raise SystemExit(str(error)) from None
     print(f'Compiler policy verified for {len(package["targets"])} owned target(s); {len(catalog["dependencies"])} catalog repositories and {len(pins)} immutable pins verified.')

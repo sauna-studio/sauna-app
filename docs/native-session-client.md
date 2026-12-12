@@ -19,7 +19,7 @@ swift test --force-resolved-versions
 python3 scripts/test_simulator.py
 ```
 
-更新時は上流の採用commitを先に決め、全snapshotとsource recordのcommit/hashを同時更新する。必要なら依存を解決して両lockを更新し、生成・差分確認・runtime pins照合・全テストを実行する。Generatorの公式manual-generation exampleと同様に入力yamlをtarget source内に置くため、SwiftPMは2つの非Swift入力についてunhandled-file warningを出す。runtime resourceとしてこれらを配布しない。
+更新時は上流の採用commitを先に決め、全snapshotとsource recordのcommit/hashを同時更新する。必要なら依存を解決してルートとアプリ・テスト用の両 Xcode workspace の Package.resolved を更新し、生成・差分確認・runtime pins照合・全テストを実行する。Generatorの公式manual-generation exampleと同様に入力yamlをtarget source内に置くため、SwiftPMは2つの非Swift入力についてunhandled-file warningを出す。runtime resourceとしてこれらを配布しない。
 
 ## 安全境界
 
