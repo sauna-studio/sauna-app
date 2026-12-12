@@ -1,6 +1,6 @@
 # Apple dependency catalog and compiler policy
 
-ユーザー指定の10repositoryを事前登録する。依存の宣言・解決と、productのcompile・runtime利用を区別する。新しい認証・業務UIを実装する段階ではない。
+ユーザー指定の10repositoryを事前登録する。依存の宣言・解決と、productのcompile・runtime利用を区別する。利用ガイドはセッションライブラリを参照するが、ログインや予約処理は実行しない。
 
 | Repository / immutable manifest | 宣言 | 解決 | Swift tools |
 | --- | --- | --- | --- |
@@ -23,6 +23,10 @@
 - Defaultsへtoken・CSRF・identity・施設権限を保存しない。Valetを追加してもKeychain providerは暗黙移行しない。host Keychainの呼出・探索をしない。
 - retryをlogin/logout/ceremonyなど非冪等な認証operationへ自動適用しない。macroをtoken/CSRF/lease/ticketなどopaque型に付与して初期化制約を開かない。
 - `SWIFT_SYNTAX_VERSION`や`HTTP_API_ENABLE_WASM`をoverrideしない。macro pluginのsandbox/validationを無効化しない。将来productを採用するときは、対象OSで実compile・動作・Security Reviewを追加する。
+
+## Xcode プロジェクト
+
+`xcodeProjects` にセッション試験と利用者アプリの2件を記録する。どちらも Xcode 27 のネイティブ JSON 形式を使う。各 workspace の実行時依存4件をルートの解決結果と照合し、全ターゲットの Debug と Release でコンパイラ設定・最低 OS・対象デバイスを検証する。
 
 ## 自前targetのcompiler policy
 

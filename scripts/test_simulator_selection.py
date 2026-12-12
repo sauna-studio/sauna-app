@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory-only regression tests. No Simulator or Keychain operation is executed."""
+"""Mocked regression tests. No Simulator or Keychain operation is executed."""
 import json
 import subprocess
 import unittest
@@ -80,6 +80,72 @@ class CompatiblePairTests(unittest.TestCase):
     def test_other_product_families_are_not_selected(self):
         with self.assertRaises(SystemExit):
             choose_pair([runtime(devices=[device('watch', 'Apple Watch')])], [device('watch')])
+
+
+class SuiteSelectionTests(unittest.TestCase):
+    created = '4130116C-E074-4A80-9403-DEF2E5E2B45E'
+    newer = 'com.apple.CoreSimulator.SimRuntime.iOS-27-3'
+
+    def inventory(self):
+        types = [device(IPHONE), device(IPAD, 'iPad')]
+        return [json.dumps({'runtimes': [runtime(), runtime(self.newer, types, version='27.3')]}),
+                json.dumps({'devicetypes': types})]
+
+    def test_ci_runs_both_schemes_on_27_2_with_one_owned_device(self):
+        with patch.object(test_simulator, 'run', side_effect=self.inventory() + [self.created] + [None] * 5) as command, \
+                patch.object(test_simulator.subprocess, 'run') as shutdown:
+            test_simulator.cli(['--suite', 'both'])
+        calls = [call.args for call in command.call_args_list]
+        self.assertEqual(calls[2][-2:], (IPHONE, RUNTIME))
+        self.assertEqual([call[4] for call in calls[5:7]], ['SessionSimulatorHarness', 'SaunaStudio'])
+        for call in calls[5:7]:
+            self.assertIn('platform=iOS Simulator,id=' + self.created, call)
+            self.assertIn('-onlyUsePackageVersionsFromResolvedFile', call)
+            self.assertEqual(call[call.index('-parallel-testing-enabled') + 1], 'NO')
+            self.assertIn('CODE_SIGN_IDENTITY=-', call)
+            self.assertIn('DEVELOPMENT_TEAM=', call)
+            self.assertEqual(call[-1], 'test')
+        self.assertEqual(calls[7], ('xcrun', 'simctl', 'delete', self.created))
+        self.assertEqual(shutdown.call_args.args[0], ['xcrun', 'simctl', 'shutdown', self.created])
+
+    def test_app_only_uses_explicit_runtime_and_family(self):
+        for family, expected in [('iPad', IPAD), ('iPhone', IPHONE)]:
+            with self.subTest(family=family), \
+                    patch.object(test_simulator, 'run', side_effect=self.inventory() + [self.created] + [None] * 4) as command, \
+                    patch.object(test_simulator.subprocess, 'run'):
+                test_simulator.cli(['--runtime', '27.3', '--family', family, '--suite', 'app'])
+                calls = [call.args for call in command.call_args_list]
+                self.assertEqual(calls[2][-2:], (expected, self.newer))
+                self.assertEqual(calls[5][:5], ('xcodebuild', '-project', 'App/SaunaStudio.xcodeproj', '-scheme', 'SaunaStudio'))
+                self.assertIn('.build/AppDerivedData', calls[5])
+                self.assertEqual(calls[6], ('xcrun', 'simctl', 'delete', self.created))
+
+    def test_missing_requested_pair_cannot_fall_back_or_provision(self):
+        for options in [['--family', 'iPad'], ['--runtime', '27.4']]:
+            with self.subTest(options=options), patch.object(test_simulator, 'run', side_effect=self.inventory()) as command:
+                with self.assertRaises(test_simulator.MissingCompatiblePair):
+                    test_simulator.cli(options)
+                self.assertEqual(command.call_count, 2)
+
+    def test_failed_app_tests_still_clean_up_and_fail_the_run(self):
+        failure = subprocess.CalledProcessError(65, 'xcodebuild')
+        results = self.inventory() + [self.created, None, None, None, failure, None]
+        with patch.object(test_simulator, 'run', side_effect=results) as command, \
+                patch.object(test_simulator.subprocess, 'run') as shutdown:
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                test_simulator.cli(['--suite', 'both'])
+        self.assertIs(raised.exception, failure)
+        self.assertEqual(command.call_args.args, ('xcrun', 'simctl', 'delete', self.created))
+        self.assertEqual(shutdown.call_args.args[0], ['xcrun', 'simctl', 'shutdown', self.created])
+
+    def test_old_malformed_and_provisioning_combinations_fail_before_inventory(self):
+        for options in [['--runtime', '27.1'], ['--runtime', '27.2beta'], ['--ensure-runtime', '--runtime', '27.3'],
+                        ['--ensure-runtime', '--family', 'iPad'], ['--ensure-runtime', '--suite', 'both']]:
+            with self.subTest(options=options), patch.object(test_simulator, 'run') as command, patch('sys.stderr'):
+                with self.assertRaises(SystemExit) as raised:
+                    test_simulator.cli(options)
+                self.assertEqual(raised.exception.code, 2)
+                command.assert_not_called()
 
 
 class RuntimeProvisioningTests(unittest.TestCase):

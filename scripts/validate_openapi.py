@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import urllib.request
 
+from validate_swift_policy import xcode_projects
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -24,13 +26,17 @@ def main():
         if upstream != snapshot:
             raise SystemExit('OpenAPI snapshot differs from the immutable upstream file.')
     root_pins = json.loads((ROOT / 'Package.resolved').read_text())['pins']
-    xcode_pins = json.loads((ROOT / 'Tests/SessionSimulatorHarness/SessionSimulatorHarness.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved').read_text())['pins']
+    catalog = json.loads((ROOT / 'docs/dependency-catalog.json').read_text())
     runtime_dependencies = {'swift-collections', 'swift-http-types', 'swift-openapi-runtime', 'swift-openapi-urlsession'}
     root_by_id = {pin['identity']: pin for pin in root_pins}
-    xcode_by_id = {pin['identity']: pin for pin in xcode_pins}
-    if set(xcode_by_id) != runtime_dependencies or any(root_by_id.get(name) != pin for name, pin in xcode_by_id.items()):
-        raise SystemExit('SwiftPM and Xcode runtime dependency pins differ.')
-    print('Pinned OpenAPI hash and SwiftPM/Xcode dependency pins match.')
+    for project in xcode_projects(catalog):
+        lock = project / 'project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+        xcode_pins = json.loads(lock.read_text())['pins']
+        xcode_by_id = {pin['identity']: pin for pin in xcode_pins}
+        if (len(xcode_pins) != len(runtime_dependencies) or set(xcode_by_id) != runtime_dependencies
+                or any(root_by_id.get(name) != pin for name, pin in xcode_by_id.items())):
+            raise SystemExit(f'SwiftPM and {project.name} runtime dependency pins differ.')
+    print('Pinned OpenAPI hash and SwiftPM dependency pins match both Xcode projects.')
 
 
 if __name__ == '__main__':

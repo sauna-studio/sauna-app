@@ -72,5 +72,8 @@
       }
     }
   ],
-  "xcodeProject": "Tests/SessionSimulatorHarness/SessionSimulatorHarness.xcodeproj"
+  "xcodeProjects": [
+    "Tests/SessionSimulatorHarness/SessionSimulatorHarness.xcodeproj",
+    "App/SaunaStudio.xcodeproj"
+  ]
 }
